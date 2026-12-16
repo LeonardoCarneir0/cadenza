@@ -3,9 +3,8 @@
 #include <dlfcn.h>
 #import "TPTags.h"
 
-#if defined(__LP64__)
-// 64-bit devices run iOS 7-15, where the C AudioSession API is only a deprecated shim over AVAudioSession.
-// Talk to AVAudioSession directly (through the runtime: no AVFoundation link, nothing needed on iOS 4).
+// On iOS 7+ (both 32-bit like iPhone 5/5c and 64-bit), the C AudioSession API is only a deprecated shim over
+// AVAudioSession. Talk to AVAudioSession directly through the runtime: no AVFoundation link, nothing needed on iOS 4-6.
 @protocol TPAVAudioSession <NSObject>
 - (BOOL)setCategory:(NSString *)category error:(NSError **)outError;
 - (BOOL)setActive:(BOOL)active error:(NSError **)outError;
@@ -16,13 +15,14 @@ static id<TPAVAudioSession> TPAVSession(void) {
     static BOOL tried = NO;
     if (!tried) {
         tried = YES;
-        dlopen("/System/Library/Frameworks/AVFoundation.framework/AVFoundation", RTLD_LAZY);
-        Class c = NSClassFromString(@"AVAudioSession");
-        if (c && [c respondsToSelector:@selector(sharedInstance)]) session = [c performSelector:@selector(sharedInstance)];
+        if (kCFCoreFoundationVersionNumber >= 847.20) {     // iOS 7.0+
+            dlopen("/System/Library/Frameworks/AVFoundation.framework/AVFoundation", RTLD_LAZY);
+            Class c = NSClassFromString(@"AVAudioSession");
+            if (c && [c respondsToSelector:@selector(sharedInstance)]) session = [c performSelector:@selector(sharedInstance)];
+        }
     }
     return session;
 }
-#endif
 
 static void TPCoreInterruptionListener(void *ud, UInt32 state) {
     TPPlayerCore *c = (TPPlayerCore *)ud;
@@ -62,9 +62,7 @@ static void TPCoreRouteListener(void *ud, AudioSessionPropertyID inID, UInt32 in
         UInt32 cat = kAudioSessionCategory_MediaPlayback;
         AudioSessionSetProperty(kAudioSessionProperty_AudioCategory, sizeof(cat), &cat);
         AudioSessionAddPropertyListener(kAudioSessionProperty_AudioRouteChange, TPCoreRouteListener, self);
-#if defined(__LP64__)
         [TPAVSession() setCategory:@"AVAudioSessionCategoryPlayback" error:NULL];
-#endif
     }
     return self;
 }
@@ -217,9 +215,7 @@ static void TPCoreRouteListener(void *ud, AudioSessionPropertyID inID, UInt32 in
 
 - (void)activateSession {
     AudioSessionSetActive(true);
-#if defined(__LP64__)
     [TPAVSession() setActive:YES error:NULL];
-#endif
 }
 
 - (void)loadCurrentAndPlay:(BOOL)play {
