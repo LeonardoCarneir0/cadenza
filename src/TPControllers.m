@@ -2267,7 +2267,7 @@ static NSString *TPSizeString(unsigned long long b) {
         for (NSString *root in [TPLibrary scanRoots])
             [rows addObject:[self row:@"path" title:[root lastPathComponent] sub:root right:nil]];
         [rows addObject:[self row:@"section" title:@"About" sub:nil right:nil]];
-        [rows addObject:[self row:@"info" title:@"Cadenza" sub:nil right:@"1.7.2"]];
+        [rows addObject:[self row:@"info" title:@"Cadenza" sub:nil right:@"1.7.3"]];
         [rows addObject:[self row:@"info" title:@"Formats" sub:nil right:@"MP3, AAC, ALAC, Opus, FLAC"]];
     } else if (tab == 1) {                             // Playback
         [rows addObject:[self row:@"section" title:@"Sound" sub:nil right:nil]];
