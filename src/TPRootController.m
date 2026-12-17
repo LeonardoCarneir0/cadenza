@@ -1,4 +1,5 @@
 #import "TPRootController.h"
+#import "TPLockScreen.h"
 #import "TPControllers.h"
 #import "TPPlayer.h"
 #import "TPTheme.h"
@@ -256,11 +257,14 @@ static const CGFloat kMiniH = 58;
 
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
-    [[UIApplication sharedApplication] beginReceivingRemoteControlEvents];
-    [self becomeFirstResponder];
+    if (![TPLockScreen handlesRemoteCommands]) {
+        [[UIApplication sharedApplication] beginReceivingRemoteControlEvents];
+        [self becomeFirstResponder];
+    }
 }
 
 - (void)remoteControlReceivedWithEvent:(UIEvent *)event {
+    if ([TPLockScreen handlesRemoteCommands]) return;
     [[TPPlayer shared] handleRemoteEvent:event];
 }
 

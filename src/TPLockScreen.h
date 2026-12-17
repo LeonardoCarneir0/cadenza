@@ -10,4 +10,5 @@
     NSString *kTitle, *kArtist, *kAlbum, *kDuration, *kArtwork, *kElapsed, *kRate, *kTrackNumber;
 }
 + (void)start;
++ (BOOL)handlesRemoteCommands;
 @end

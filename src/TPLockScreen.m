@@ -43,6 +43,10 @@ static TPLockScreen *sShared = nil;
     sShared = l;
 }
 
++ (BOOL)handlesRemoteCommands {
+    return sShared && sShared->commandCenter != nil;
+}
+
 - (id)init {
     if ((self = [super init])) {
         void *h = dlopen("/System/Library/Frameworks/MediaPlayer.framework/MediaPlayer", RTLD_LAZY);
