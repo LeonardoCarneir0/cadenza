@@ -18,6 +18,6 @@ Version: 1.0
 Codename: ios
 Architectures: iphoneos-arm
 Components: main
-Description: Cadenza - a fast, beautiful music player for the iPod touch 2G-5G
+Description: Cadenza - a fast, beautiful music player for iPhone and iPod touch, iOS 4.2.1 - 17
 REL
 echo "repo index written to docs/ ($(grep -c '^Package:' Packages) package)"
