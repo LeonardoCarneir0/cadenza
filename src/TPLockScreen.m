@@ -5,6 +5,27 @@
 #import <UIKit/UIKit.h>
 #include <dlfcn.h>
 
+@protocol TPMPRemoteCommand <NSObject>
+- (void)setEnabled:(BOOL)enabled;
+- (void)addTarget:(id)target action:(SEL)action;
+- (void)removeTarget:(id)target;
+@end
+
+@protocol TPMPChangePlaybackPositionCommandEvent <NSObject>
+- (NSTimeInterval)positionTime;
+@end
+
+@protocol TPMPRemoteCommandCenter <NSObject>
+- (id<TPMPRemoteCommand>)playCommand;
+- (id<TPMPRemoteCommand>)pauseCommand;
+- (id<TPMPRemoteCommand>)togglePlayPauseCommand;
+- (id<TPMPRemoteCommand>)stopCommand;
+- (id<TPMPRemoteCommand>)nextTrackCommand;
+- (id<TPMPRemoteCommand>)previousTrackCommand;
+@optional
+- (id<TPMPRemoteCommand>)changePlaybackPositionCommand;
+@end
+
 static NSString *TPMPKey(void *handle, const char *symbol, NSString *fallback) {
     NSString **p = handle ? (NSString **)dlsym(handle, symbol) : NULL;
     return (p && *p) ? *p : fallback;
@@ -20,6 +41,10 @@ static TPLockScreen *sShared = nil;
     TPLockScreen *l = [[TPLockScreen alloc] init];
     if (!l->center) { [l release]; return; }
     sShared = l;
+}
+
++ (BOOL)handlesRemoteCommands {
+    return sShared && sShared->commandCenter != nil;
 }
 
 - (id)init {
@@ -41,14 +66,71 @@ static TPLockScreen *sShared = nil;
         [nc addObserver:self selector:@selector(schedule) name:TPPlayerTrackChangedNotification object:nil];
         [nc addObserver:self selector:@selector(schedule) name:TPPlayerStateChangedNotification object:nil];
         [nc addObserver:self selector:@selector(artworkLoaded:) name:TPArtworkDidLoadNotification object:nil];
+        [self setupRemoteCommands];
         [self schedule];
     }
     return self;
 }
 
+- (void)setupRemoteCommands {
+    Class rcc = NSClassFromString(@"MPRemoteCommandCenter");
+    if (!rcc || ![rcc respondsToSelector:@selector(sharedCommandCenter)]) return;
+    id<TPMPRemoteCommandCenter> cc = [rcc performSelector:@selector(sharedCommandCenter)];
+    if (!cc) return;
+    commandCenter = [cc retain];
+
+    id<TPMPRemoteCommand> cmds[] = {
+        [cc playCommand], [cc pauseCommand], [cc togglePlayPauseCommand],
+        [cc stopCommand], [cc nextTrackCommand], [cc previousTrackCommand]
+    };
+    SEL sels[] = {
+        @selector(cmdPlay:), @selector(cmdPause:), @selector(cmdTogglePlayPause:),
+        @selector(cmdStop:), @selector(cmdNext:), @selector(cmdPrevious:)
+    };
+    for (int i = 0; i < 6; i++) {
+        if (cmds[i]) {
+            [cmds[i] setEnabled:YES];
+            [cmds[i] addTarget:self action:sels[i]];
+        }
+    }
+    if ([cc respondsToSelector:@selector(changePlaybackPositionCommand)]) {
+        id<TPMPRemoteCommand> seek = [cc changePlaybackPositionCommand];
+        if (seek) {
+            [seek setEnabled:YES];
+            [seek addTarget:self action:@selector(cmdSeek:)];
+        }
+    }
+}
+
+- (NSInteger)cmdPlay:(id)event { [[TPPlayer shared] play]; return 0; }
+- (NSInteger)cmdPause:(id)event { [[TPPlayer shared] pause]; return 0; }
+- (NSInteger)cmdTogglePlayPause:(id)event { [[TPPlayer shared] togglePlayPause]; return 0; }
+- (NSInteger)cmdStop:(id)event { [[TPPlayer shared] pause]; return 0; }
+- (NSInteger)cmdNext:(id)event { [[TPPlayer shared] next]; return 0; }
+- (NSInteger)cmdPrevious:(id)event { [[TPPlayer shared] previous]; return 0; }
+- (NSInteger)cmdSeek:(id)event {
+    if ([event respondsToSelector:@selector(positionTime)]) {
+        [[TPPlayer shared] seekToTime:[(id<TPMPChangePlaybackPositionCommandEvent>)event positionTime]];
+        [self schedule];
+    }
+    return 0;
+}
+
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     [NSObject cancelPreviousPerformRequestsWithTarget:self];
+    if (commandCenter) {
+        id<TPMPRemoteCommandCenter> cc = commandCenter;
+        [[cc playCommand] removeTarget:self];
+        [[cc pauseCommand] removeTarget:self];
+        [[cc togglePlayPauseCommand] removeTarget:self];
+        [[cc stopCommand] removeTarget:self];
+        [[cc nextTrackCommand] removeTarget:self];
+        [[cc previousTrackCommand] removeTarget:self];
+        if ([cc respondsToSelector:@selector(changePlaybackPositionCommand)])
+            [[cc changePlaybackPositionCommand] removeTarget:self];
+        [commandCenter release];
+    }
     [center release];
     [kTitle release]; [kArtist release]; [kAlbum release]; [kDuration release];
     [kArtwork release]; [kElapsed release]; [kRate release]; [kTrackNumber release];
