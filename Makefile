@@ -21,7 +21,7 @@ APPLICATION_NAME = Tempo
 OPUS = third_party/opus
 OPUS_FILES = $(wildcard $(OPUS)/celt/*.c $(OPUS)/silk/*.c $(OPUS)/src/*.c)
 # playback engine code shared by the app and the background service
-SHARED_FILES = src/TPEngines.m src/TPPlayerCore.m src/TPIPC.m src/TPTags.m src/TPID3.m src/tp_opusfile.c src/tp_flac.c src/tp_mp4.c src/tp_eq.c $(OPUS_FILES)
+SHARED_FILES = src/TPEngines.m src/TPPlayerCore.m src/TPIPC.m src/TPTags.m src/TPID3.m src/tp_opusfile.c src/tp_flac.c src/tp_mp4.c src/tp_mp4opus.c src/tp_eq.c $(OPUS_FILES)
 APP_FILES = $(filter-out $(SHARED_FILES),$(wildcard src/*.m))
 Tempo_FILES = $(APP_FILES) $(SHARED_FILES)
 Tempo_FRAMEWORKS = UIKit Foundation CoreFoundation CoreGraphics QuartzCore AudioToolbox ImageIO

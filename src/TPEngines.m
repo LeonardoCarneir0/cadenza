@@ -612,7 +612,7 @@ enum { kOpusMaxFrame = 5760 };
 @end
 
 id<TPAudioEngine> TPNewEngineForPath(NSString *path) {
-    id src = TPPathIsOpus(path) ? (id)[[[TPOpusSource alloc] init] autorelease]
+    id src = TPPathIsOpusAudio(path) ? (id)[[[TPOpusSource alloc] init] autorelease]
            : TPPathIsFlac(path) ? (id)[[[TPFlacSource alloc] init] autorelease]
                                 : (id)[[[TPExtSource alloc] init] autorelease];
     return [[[TPPCMEngine alloc] initWithSource:src] autorelease];

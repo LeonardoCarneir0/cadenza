@@ -108,6 +108,7 @@ src/                 app sources (prefix TP)
   TPEngines                         TPPCMEngine (decode thread -> ring -> AudioQueue) + sources: Opus, ExtAudioFile (MP3)
   TPIPC                             UNIX-socket request/response (binary plists) between app and service
   tp_opusfile.c                     Ogg Opus reader / seek / tags (plain C); also owns the Vorbis-comment parser FLAC reuses
+  tp_mp4opus.c/.h                   Opus-in-MP4 (M4A) reader: sample tables, packet iterator, seek; plain C, host-testable
   tp_flac.c/.h                      FLAC reader: wrapper around dr_flac (tags, cover, s16 read, seek), plain C, host-testable
 daemon/main.m        tempod, the background player service (core + IPC server, no UIKit)
   TPID3, TPTags                     ID3 reader; format dispatch for tags + artwork

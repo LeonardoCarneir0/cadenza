@@ -2,6 +2,7 @@
 #include "tp_opusfile.h"
 #include "tp_flac.h"
 #include "tp_mp4.h"
+#include "tp_mp4opus.h"
 #include <stdlib.h>
 
 BOOL TPPathIsOpus(NSString *path) {
@@ -16,6 +17,13 @@ BOOL TPPathIsFlac(NSString *path) {
 BOOL TPPathIsMp4(NSString *path) {
     NSString *e = [[path pathExtension] lowercaseString];
     return [e isEqualToString:@"m4a"] || [e isEqualToString:@"m4b"];
+}
+
+BOOL TPPathIsOpusAudio(NSString *path) {
+    if (TPPathIsOpus(path)) return YES;
+    if (!TPPathIsMp4(path)) return NO;
+    const char *p = [path fileSystemRepresentation];
+    return (p && tp_mp4opus_probe(p)) ? YES : NO;
 }
 
 static NSString *TPUTF8(const char *s) {

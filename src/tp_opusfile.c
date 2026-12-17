@@ -1,10 +1,12 @@
 #include "tp_opusfile.h"
+#include "tp_mp4opus.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 struct TPOpusFile {
     FILE *f;
+    TPMp4Opus *mp4;                 /* non-NULL for Opus-in-MP4 (Ogg fields below stay unused) */
     long fileSize;
     uint32_t serial;
     int haveSerial;
@@ -205,6 +207,7 @@ void tp_opus_tags_free(TPOpusTags *t) {
 
 void tp_opus_close(TPOpusFile *f) {
     if (!f) return;
+    if (f->mp4) tp_mp4opus_close(f->mp4);
     if (f->f) fclose(f->f);
     free(f->pkt);
     tp_opus_tags_free(&f->tags);
@@ -365,15 +368,50 @@ fail:
     return NULL;
 }
 
-TPOpusFile *tp_opus_open(const char *path) { return open_internal(path, NULL); }
+/* Opens an Ogg Opus stream (unchanged Ogg path) or an Opus-in-MP4/M4A file. */
+static TPOpusFile *open_mp4(const char *path) {
+    TPMp4Opus *m = tp_mp4opus_open(path);
+    if (!m) return NULL;
+    TPOpusFile *f = (TPOpusFile *)calloc(1, sizeof(*f));
+    if (!f) {
+        tp_mp4opus_close(m);
+        return NULL;
+    }
+    f->mp4 = m;
+    f->channels = tp_mp4opus_channels(m);
+    f->preSkip = tp_mp4opus_pre_skip(m);
+    f->gainQ8 = tp_mp4opus_gain_q8(m);
+    f->total = tp_mp4opus_total_samples(m);
+    return f;
+}
 
-int tp_opus_channels(const TPOpusFile *f) { return f->channels; }
-int tp_opus_pre_skip(const TPOpusFile *f) { return f->preSkip; }
-int tp_opus_gain_q8(const TPOpusFile *f) { return f->gainQ8; }
-int64_t tp_opus_total_samples(const TPOpusFile *f) { return f->total; }
+TPOpusFile *tp_opus_open(const char *path) {
+    if (!path) return NULL;
+    FILE *g = fopen(path, "rb");
+    if (!g) return NULL;
+    uint8_t magic[4];
+    size_t n = fread(magic, 1, 4, g);
+    fclose(g);
+    if (n == 4 && memcmp(magic, "OggS", 4) == 0) return open_internal(path, NULL);
+    return open_mp4(path);
+}
+
+int tp_opus_channels(const TPOpusFile *f) {
+    return f->mp4 ? tp_mp4opus_channels(f->mp4) : f->channels;
+}
+int tp_opus_pre_skip(const TPOpusFile *f) {
+    return f->mp4 ? tp_mp4opus_pre_skip(f->mp4) : f->preSkip;
+}
+int tp_opus_gain_q8(const TPOpusFile *f) {
+    return f->mp4 ? tp_mp4opus_gain_q8(f->mp4) : f->gainQ8;
+}
+int64_t tp_opus_total_samples(const TPOpusFile *f) {
+    return f->mp4 ? tp_mp4opus_total_samples(f->mp4) : f->total;
+}
 const TPOpusTags *tp_opus_tags(const TPOpusFile *f) { return &f->tags; }
 
 int tp_opus_next_packet(TPOpusFile *f, const uint8_t **data, int *len) {
+    if (f->mp4) return tp_mp4opus_next_packet(f->mp4, data, len);
     for (;;) {
         int rc = read_packet(f, 1 << 20, NULL);
         if (rc != 1) return rc;
@@ -385,6 +423,10 @@ int tp_opus_next_packet(TPOpusFile *f, const uint8_t **data, int *len) {
 }
 
 void tp_opus_rewind(TPOpusFile *f) {
+    if (f->mp4) {
+        tp_mp4opus_rewind(f->mp4);
+        return;
+    }
     fseek(f->f, f->dataStart, SEEK_SET);
     f->havePage = 0;
 }
@@ -417,6 +459,7 @@ static int peek_page_at(TPOpusFile *f, long off, PageInfo *p) {
 }
 
 int64_t tp_opus_seek(TPOpusFile *f, int64_t granule) {
+    if (f->mp4) return tp_mp4opus_seek(f->mp4, granule);
     if (granule <= 0) { tp_opus_rewind(f); return 0; }
     long lo = f->dataStart, hi = f->fileSize;
     long candOff = f->dataStart;

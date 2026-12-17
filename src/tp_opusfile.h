@@ -1,6 +1,6 @@
-/* Minimal Ogg Opus container reader (RFC 7845): header/tags parsing, packet
- * iteration, duration and bisection seeking. Plain C so it can be tested on
- * the host. Audio decoding itself is libopus. */
+/* Minimal Ogg Opus (RFC 7845) / Opus-in-MP4 container reader: header/tags
+ * parsing, packet iteration, duration and seeking. Plain C so it can be tested
+ * on the host. Audio decoding itself is libopus. */
 #ifndef TP_OPUSFILE_H
 #define TP_OPUSFILE_H
 
@@ -21,8 +21,9 @@ void tp_vorbis_comment(TPOpusTags *t, const uint8_t *s, size_t n);
 /* Frees the strings of a tag set. */
 void tp_opus_tags_free(TPOpusTags *t);
 
-/* Opens the file and reads OpusHead + OpusTags (embedded pictures are skipped, only
- * flagged). Returns NULL if it is not an Ogg Opus stream we can play (mono/stereo). */
+/* Opens an Ogg Opus stream (reads OpusHead + OpusTags, embedded pictures are skipped, only
+ * flagged) or an Opus-in-MP4/M4A file (tags empty; metadata comes from tp_mp4.c). Returns NULL
+ * if it is not an Opus stream we can play (mono/stereo). */
 TPOpusFile *tp_opus_open(const char *path);
 void tp_opus_close(TPOpusFile *f);
 
@@ -44,7 +45,7 @@ int64_t tp_opus_seek(TPOpusFile *f, int64_t granule);
 /* Rewinds to the first audio packet (granule 0). */
 void tp_opus_rewind(TPOpusFile *f);
 
-/* Cover art from METADATA_BLOCK_PICTURE (prefers front cover). malloc'd, caller frees. */
+/* Cover art from METADATA_BLOCK_PICTURE in an Ogg Opus file (prefers front cover). malloc'd, caller frees. */
 uint8_t *tp_opus_read_picture(const char *path, size_t *outLen);
 
 #endif
