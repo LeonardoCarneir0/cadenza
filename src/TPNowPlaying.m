@@ -10,6 +10,41 @@
 @implementation TPNowPlayingController
 @synthesize delegate, sheetSize, bottomInset;
 
+- (void)viewDidUnload {
+    // iOS 4 may unload an off-screen controller's view under memory pressure.
+    // These ivars are non-owning pointers into that view hierarchy.
+    [timer invalidate];
+    timer = nil;
+    [lyricsTimer invalidate];
+    lyricsTimer = nil;
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+
+    backdrop = nil;
+    artView = nil;
+    artGloss = nil;
+    titleLabel = nil;
+    artistLabel = nil;
+    albumLabel = nil;
+    elapsedLabel = nil;
+    remainingLabel = nil;
+    scrubber = nil;
+    playButton = nil;
+    prevButton = nil;
+    nextButton = nil;
+    shuffleButton = nil;
+    repeatButton = nil;
+    closeButton = nil;
+    queueButton = nil;
+    lyricsButton = nil;
+    lyricsView = nil;
+    miniArt = nil;
+    miniTitle = nil;
+    miniArtist = nil;
+    queueTable = nil;
+
+    [super viewDidUnload];
+}
+
 - (void)dealloc {
     [queueRows release];
     [timer invalidate];
@@ -257,6 +292,7 @@ static UIButton *TPIconButton(CGRect f, SEL sel, id target) {
 }
 
 - (void)updateArtForTrack:(TPTrack *)t {
+    if (!artView) return;       // artwork may finish after the view hierarchy was unloaded
     TPAlbum *al = t.albumRef;
     UIImage *img = al ? [[TPArtworkStore shared] largeForAlbum:al] : nil;
     UIImage *thumb = al ? [[TPArtworkStore shared] thumbForAlbum:al] : nil;
