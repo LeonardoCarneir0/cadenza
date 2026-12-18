@@ -89,15 +89,15 @@ static TPLockScreen *sShared = nil;
     };
     for (int i = 0; i < 6; i++) {
         if (cmds[i]) {
-            [cmds[i] setEnabled:YES];
             [cmds[i] addTarget:self action:sels[i]];
+            [cmds[i] setEnabled:YES];
         }
     }
     if ([cc respondsToSelector:@selector(changePlaybackPositionCommand)]) {
         id<TPMPRemoteCommand> seek = [cc changePlaybackPositionCommand];
         if (seek) {
-            [seek setEnabled:YES];
             [seek addTarget:self action:@selector(cmdSeek:)];
+            [seek setEnabled:YES];
         }
     }
 }

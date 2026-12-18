@@ -23,13 +23,14 @@ VARIANT="${1:-universal}"
 ROOTLESS=0
 IPA=0
 case "$VARIANT" in
-    universal|all)              ARCHS_="armv6 armv7 arm64"; SUFFIX=""; WANT="armv6,armv7,arm64"; SERVICE=1 ;;
+    universal|all)              ARCHS_="armv6 armv7 armv7s arm64"; SUFFIX=""; WANT="armv6,armv7,armv7s,arm64"; SERVICE=1 ;;
     armv6|ipod2g|ipod2)         ARCHS_="armv6";       SUFFIX="_armv6";  WANT="armv6";       SERVICE=1 ;;
     armv7|ipod3|ipod4|ipod5)    ARCHS_="armv7";       SUFFIX="_armv7";  WANT="armv7";       SERVICE=0 ;;
+    armv7s|iphone5|iphone5c)    ARCHS_="armv7s";      SUFFIX="_armv7s"; WANT="armv7s";      SERVICE=0 ;;
     arm64|ipod6|ipod7|iphone)   ARCHS_="arm64";       SUFFIX="_arm64";  WANT="arm64";       SERVICE=0 ;;
     rootless|dopamine)          ARCHS_="arm64";       SUFFIX="";        WANT="arm64";       SERVICE=0; ROOTLESS=1 ;;
     ipa|trollstore)             ARCHS_="arm64";       SUFFIX="";        WANT="arm64";       SERVICE=0; IPA=1 ;;
-    *) echo "usage: $0 [universal|armv6|armv7|arm64|rootless|ipa]" >&2; exit 2 ;;
+    *) echo "usage: $0 [universal|armv6|armv7|armv7s|arm64|rootless|ipa]" >&2; exit 2 ;;
 esac
 
 rm -rf .theos                                  # never reuse binaries built for another variant

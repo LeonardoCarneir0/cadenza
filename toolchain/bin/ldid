@@ -27,14 +27,14 @@ def real_ldid():
              "or in $LDID_REAL (see DEVELOPMENT.md)")
 
 
-def sign_arm64(blob, ents_path, ident):
+def sign_procursus(blob, ents_path, ident):
     with tempfile.TemporaryDirectory() as td:
         f = os.path.join(td, ident)
         open(f, "wb").write(blob)
         flag = "-S" + ents_path if ents_path else "-S"
         r = subprocess.run([real_ldid(), flag, f], stderr=subprocess.PIPE, stdout=subprocess.PIPE)
         if r.returncode:
-            sys.exit("ldid (arm64): " + r.stderr.decode(errors="replace"))
+            sys.exit("ldid (procursus): " + r.stderr.decode(errors="replace"))
         return open(f, "rb").read()
 
 
@@ -53,15 +53,20 @@ for a in sys.argv[1:]:
 if not sign:
     sys.exit(0)
 ents = open(ents_path, "rb").read() if ents_path else None
+ios10_ents_path = os.path.join(HERE, "..", "..", "entitlements-ios10.plist") if ents_path else None
+if ios10_ents_path and not os.path.isfile(ios10_ents_path):
+    ios10_ents_path = ents_path
 for f in files:
     try:
         name = re.sub(r'\.[0-9a-f]{8}\.unsigned$', '', os.path.basename(f))
         d = open(f, "rb").read()
         sl = ios4ld.fat_slices(d)
         if sl is None:
-            magic, cpu = struct.unpack("<Ii", d[:8])
+            magic, cpu, sub = struct.unpack("<Iii", d[:12])
             if cpu == CPU_TYPE_ARM64:
-                open(f, "wb").write(sign_arm64(d, ents_path, name))
+                open(f, "wb").write(sign_procursus(d, ents_path, name))
+            elif cpu == ios4ld.CPU_TYPE_ARM and (sub & 0xFFFFFF) == ios4ld.CPU_SUBTYPE_V7S:
+                open(f, "wb").write(sign_procursus(d, ios10_ents_path, name))
             else:
                 ios4ld.sign_in_place(f, ident=name, entitlements=ents, ents_subtypes=(ios4ld.CPU_SUBTYPE_V7,))
             continue
@@ -69,7 +74,9 @@ for f in files:
         for ct, st, off, size, al in sl:
             blob = d[off:off + size]
             if ct == CPU_TYPE_ARM64:
-                out.append((ct, st, sign_arm64(blob, ents_path, name)))
+                out.append((ct, st, sign_procursus(blob, ents_path, name)))
+            elif ct == ios4ld.CPU_TYPE_ARM and st == ios4ld.CPU_SUBTYPE_V7S:
+                out.append((ct, st, sign_procursus(blob, ios10_ents_path, name)))
             else:
                 use = ents if st == ios4ld.CPU_SUBTYPE_V7 else None
                 out.append((ct, st, ios4ld._sign_thin(blob, name, use)))

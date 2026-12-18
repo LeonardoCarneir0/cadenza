@@ -18,7 +18,8 @@ import hashlib, os, struct, sys, uuid
 CPU_TYPE_ARM = 12
 CPU_SUBTYPE_V6 = 6
 CPU_SUBTYPE_V7 = 9
-ARCH_SUBTYPES = {"armv6": CPU_SUBTYPE_V6, "armv7": CPU_SUBTYPE_V7}
+CPU_SUBTYPE_V7S = 11
+ARCH_SUBTYPES = {"armv6": CPU_SUBTYPE_V6, "armv7": CPU_SUBTYPE_V7, "armv7s": CPU_SUBTYPE_V7S}
 TARGET_SUBTYPE = CPU_SUBTYPE_V6     # which slice / subtype we are linking for (see set_arch)
 BASE = 0x1000
 PAGE = 0x1000
@@ -35,7 +36,7 @@ N_WEAK_DEF = 0x80
 INDIRECT_LOCAL, INDIRECT_ABS = 0x80000000, 0x40000000
 
 LC_SEGMENT, LC_SYMTAB, LC_DYSYMTAB, LC_LOAD_DYLIB, LC_ID_DYLIB = 1, 2, 0xB, 0xC, 0xD
-LC_LOAD_DYLINKER, LC_UUID, LC_UNIXTHREAD = 0xE, 0x1B, 5
+LC_LOAD_DYLINKER, LC_UUID, LC_UNIXTHREAD, LC_MAIN = 0xE, 0x1B, 5, 0x80000028
 LC_DYLD_INFO_ONLY, LC_VERSION_MIN_IPHONEOS, LC_CODE_SIGNATURE = 0x80000022, 0x25, 0x1D
 LC_REEXPORT_DYLIB = 0x8000001F
 
@@ -110,12 +111,13 @@ def fat_slices(data):
 
 def thin_slice(data, want_subtypes=None):
     if want_subtypes is None:
-        want_subtypes = (TARGET_SUBTYPE,)
+        want_subtypes = (TARGET_SUBTYPE, CPU_SUBTYPE_V7) if TARGET_SUBTYPE == CPU_SUBTYPE_V7S else (TARGET_SUBTYPE,)
     sl = fat_slices(data)
     if sl is not None:
-        for ct, st, off, size, al in sl:
-            if ct == CPU_TYPE_ARM and st in want_subtypes:
-                return data[off:off + size]
+        for want in want_subtypes:
+            for ct, st, off, size, al in sl:
+                if ct == CPU_TYPE_ARM and st == want:
+                    return data[off:off + size]
         raise LinkError("no slice for cpu subtype %d in fat file" % want_subtypes[0])
     return data
 
@@ -295,6 +297,7 @@ class Linker:
         self.min_version = 0x00040000
         self.sdk_version = 0x00040300
         self.ident = "a.out"
+        self.pie = False
 
     # ---- inputs
     def add_object(self, path):
@@ -313,7 +316,9 @@ class Linker:
         self.dylibs.append(self.dylib_cache[path])
 
     # ---- main entry
-    def link(self, out_path, entry="start"):
+    def link(self, out_path, entry=None):
+        if entry is None:
+            entry = "_main" if self.pie else "start"
         self.layout_sections()
         self.collect_symbols()
         self.build_output(out_path, entry)
@@ -445,14 +450,18 @@ class Linker:
                     if rtype == 5 and sym.name not in stub_syms:  # BR24
                         stub_syms.append(sym.name)
 
+        seg_base = 0x4000 if self.pie else BASE
+        seg_page = 0x4000 if self.pie else PAGE
+        stub_entsize = 16 if self.pie else 12
+
         # ---- synthesized sections
         stub_sec = None
         if stub_syms:
-            stub_sec = OutSec("__TEXT", "__symbol_stub4")
+            stub_sec = OutSec("__TEXT", "__picsymbolstub4" if self.pie else "__symbol_stub4")
             stub_sec.flags = S_SYMBOL_STUBS | S_ATTR_PURE_INSTRUCTIONS | S_ATTR_SOME_INSTRUCTIONS
-            stub_sec.size = 12 * len(stub_syms)
+            stub_sec.size = stub_entsize * len(stub_syms)
             stub_sec.align = 2
-            stub_sec.reserved2 = 12
+            stub_sec.reserved2 = stub_entsize
             idx = [i for i, o in enumerate(text) if o.name == "__text"]
             text.insert(idx[0] + 1 if idx else 0, stub_sec)
 
@@ -478,25 +487,26 @@ class Linker:
         for d in self.dylibs:
             nm = d.install_name.encode() + b"\0"
             dylib_cmds.append((d, 24 + align_up(len(nm), 4)))
+        entry_cmd_size = 24 if self.pie else 84
         sizeofcmds = (56 + (56 + 68 * len(text)) + (56 + 68 * (len(data) + len(zerofill))) + 56 +
-                      48 + 24 + 80 + dylinker_size + 24 + 16 + 84 + 16 + sum(s for _, s in dylib_cmds))
+                      48 + 24 + 80 + dylinker_size + 24 + 16 + entry_cmd_size + 16 + sum(s for _, s in dylib_cmds))
         ncmds = 4 + 8 + len(dylib_cmds) - 0
         header_size = 28 + sizeofcmds
 
-        addr = BASE
+        addr = seg_base
         fileoff = 0
         text_start_off = header_size
-        cur = BASE + header_size
+        cur = seg_base + header_size
         for o in text:
             cur = align_up(cur, 1 << o.align)
             o.addr = cur
-            o.offset = cur - BASE
+            o.offset = cur - seg_base
             cur += o.size
         text_end = cur
-        text_filesize = align_up(text_end - BASE, PAGE)
+        text_filesize = align_up(text_end - seg_base, seg_page)
         text_vmsize = text_filesize
 
-        data_vmaddr = BASE + text_vmsize
+        data_vmaddr = seg_base + text_vmsize
         cur = data_vmaddr
         data_fileoff = text_filesize
         for o in data:
@@ -510,8 +520,8 @@ class Linker:
             o.addr = cur
             o.offset = 0
             cur += o.size
-        data_vmsize = align_up(cur - data_vmaddr, PAGE)
-        data_filesize = align_up(data_file_end - data_vmaddr, PAGE) if data else 0
+        data_vmsize = align_up(cur - data_vmaddr, seg_page)
+        data_filesize = align_up(data_file_end - data_vmaddr, seg_page) if data else 0
         if data_filesize > data_vmsize:
             data_vmsize = data_filesize
 
@@ -536,7 +546,7 @@ class Linker:
 
         def global_addr(name):
             if name == "__mh_execute_header" or name == "___dso_handle":
-                return BASE
+                return seg_base
             o, sym = self.globals[name]
             return sym_addr(sym)
 
@@ -545,11 +555,16 @@ class Linker:
         stub_ptr_addr = {}
         if stub_sec:
             for i, nm in enumerate(stub_syms):
-                stub_addr[nm] = stub_sec.addr + 12 * i
+                sb = stub_sec.addr + stub_entsize * i
+                stub_addr[nm] = sb
                 stub_ptr_addr[nm] = nl.addr + stub_ptr_base + 4 * i
                 p = stub_ptr_addr[nm]
-                code = struct.pack("<III", 0xE59FC000, 0xE59CF000, p)
-                stub_sec.data[12 * i:12 * i + 12] = code
+                if self.pie:
+                    rel = (p - (sb + 12)) & 0xFFFFFFFF
+                    code = struct.pack("<IIII", 0xE59FC004, 0xE08FC00C, 0xE59CF000, rel)
+                else:
+                    code = struct.pack("<III", 0xE59FC000, 0xE59CF000, p)
+                stub_sec.data[stub_entsize * i:stub_entsize * (i + 1)] = code
 
         binds = []     # (addr, name, addend)
         rebases = []   # addr
@@ -564,7 +579,7 @@ class Linker:
             return False
 
         def in_text(addr):
-            return BASE <= addr < BASE + text_vmsize
+            return seg_base <= addr < seg_base + text_vmsize
 
         # ---- non-lazy pointers from objects
         for o in self.objs:
@@ -700,7 +715,7 @@ class Linker:
 
         def seg_off(addr):
             if in_text(addr):
-                return 1, addr - BASE
+                return 1, addr - seg_base
             return 2, addr - data_vmaddr
 
         # rebase opcodes
@@ -760,7 +775,7 @@ class Linker:
             strtab.extend(s.encode() + b"\0")
             return off
 
-        extdefs = [("__mh_execute_header", 0x0F, 1, 0x10, BASE)]
+        extdefs = [("__mh_execute_header", 0x0F, 1, 0x10, seg_base)]
         for nm in sorted(self.globals):
             o_, sym = self.globals[nm]
             sect_idx = 0
@@ -821,7 +836,7 @@ class Linker:
         sig_size = self._signature_size(sig_off)
         le_end = sig_off + sig_size
         le_vmaddr = data_vmaddr + data_vmsize
-        le_vmsize = align_up(le_end - le_off, PAGE)
+        le_vmsize = align_up(le_end - le_off, seg_page)
 
         # ---- load commands
         def segcmd(name, vmaddr, vmsize, foff, fsize, maxp, initp, secs):
@@ -832,8 +847,8 @@ class Linker:
             return b
 
         cmds = []
-        cmds.append(segcmd("__PAGEZERO", 0, BASE, 0, 0, 0, 0, []))
-        cmds.append(segcmd("__TEXT", BASE, text_vmsize, 0, text_filesize, 7, 5, text))
+        cmds.append(segcmd("__PAGEZERO", 0, seg_base, 0, 0, 0, 0, []))
+        cmds.append(segcmd("__TEXT", seg_base, text_vmsize, 0, text_filesize, 7, 5, text))
         cmds.append(segcmd("__DATA", data_vmaddr, data_vmsize, data_fileoff, data_filesize, 7, 3, data + zerofill))
         cmds.append(segcmd("__LINKEDIT", le_vmaddr, le_vmsize, le_off, le_end - le_off, 7, 1, []))
         cmds.append(struct.pack("<IIIIIIIIIIII", LC_DYLD_INFO_ONLY, 48, rebase_off, len(rb), bind_off, len(bb), 0, 0, 0, 0, 0, 0))
@@ -844,9 +859,12 @@ class Linker:
         cmds.append(struct.pack("<III", LC_LOAD_DYLINKER, dylinker_size, 12) + dyld_name.ljust(dylinker_size - 12, b"\0"))
         cmds.append(struct.pack("<II", LC_UUID, 24) + uuid.uuid4().bytes)
         cmds.append(struct.pack("<IIII", LC_VERSION_MIN_IPHONEOS, 16, self.min_version, self.sdk_version))
-        regs = [0] * 17
-        regs[15] = entry_addr
-        cmds.append(struct.pack("<IIII17I", LC_UNIXTHREAD, 84, 1, 17, *regs))
+        if self.pie:
+            cmds.append(struct.pack("<IIQQ", LC_MAIN, 24, entry_addr - seg_base, 0))
+        else:
+            regs = [0] * 17
+            regs[15] = entry_addr
+            cmds.append(struct.pack("<IIII17I", LC_UNIXTHREAD, 84, 1, 17, *regs))
         for d, size in dylib_cmds:
             nm = d.install_name.encode() + b"\0"
             cmds.append(struct.pack("<IIIIII", LC_LOAD_DYLIB, size, 24, 2, d.cur, d.compat) + nm.ljust(size - 24, b"\0"))
@@ -855,7 +873,8 @@ class Linker:
         if len(lc) != sizeofcmds or len(cmds) != ncmds:
             raise LinkError("internal: load command size mismatch %d vs %d (%d/%d)" % (len(lc), sizeofcmds, len(cmds), ncmds))
 
-        header = struct.pack("<IiiIIII", 0xFEEDFACE, CPU_TYPE_ARM, TARGET_SUBTYPE, 2, ncmds, sizeofcmds, 0x85)
+        mh_flags = 0x200085 if self.pie else 0x85
+        header = struct.pack("<IiiIIII", 0xFEEDFACE, CPU_TYPE_ARM, TARGET_SUBTYPE, 2, ncmds, sizeofcmds, mh_flags)
 
         # ---- write the file
         out = bytearray(le_off)
@@ -875,12 +894,14 @@ class Linker:
             f.write(out)
         os.chmod(out_path, 0o755)
 
-    @staticmethod
-    def _note_abs(loc, rebases, in_text):
+    def _note_abs(self, loc, rebases, in_text):
         # absolute pointers need a rebase entry in writable memory; text pointers are
         # position-dependent (non-PIE executable), nothing to record.
-        if not in_text(loc):
-            rebases.append(loc)
+        if in_text(loc):
+            if self.pie:
+                raise LinkError("non-PIC absolute relocation in __TEXT at 0x%x (compile with -fPIC)" % loc)
+            return
+        rebases.append(loc)
 
     # ---- code signature (ad-hoc, SHA-1, same layout ldid -S produced in the iOS 4 era)
     def _signature_size(self, sig_off):
@@ -1003,6 +1024,7 @@ def main(argv):
     ident = None
     minv = "4.0"
     nostd = False
+    pie = False
     i = 0
     while i < len(argv):
         a = argv[i]
@@ -1024,6 +1046,8 @@ def main(argv):
             i += 1; minv = argv[i]
         elif a == "-arch":
             i += 1; set_arch(argv[i])
+        elif a == "-pie":
+            pie = True
         elif a == "-nostdlib":
             nostd = True
         elif a.startswith("-"):
@@ -1034,11 +1058,12 @@ def main(argv):
     if not sdk:
         sys.exit("ios4ld: need -syslibroot SDK")
     lk = Linker(sdk)
+    lk.pie = pie
     lk.ident = ident or os.path.basename(out)
     parts = [int(x) for x in minv.split(".")] + [0, 0]
     lk.min_version = (parts[0] << 16) | (parts[1] << 8) | parts[2]
     try:
-        if not nostd:
+        if not nostd and not pie:
             crt = "crt1.3.1.o" if (parts[0], parts[1]) >= (3, 1) else "crt1.o"
             data, p = read_file(os.path.join(sdk, "usr/lib", crt))
             lk.add_object_bytes(p, data)

@@ -59,8 +59,10 @@ def main(argv):
         m = re.match(r"[a-z0-9]+-apple-ios([0-9.]+)", target)
         if m:
             minver = m.group(1)
-    if arch not in ("armv6", "armv7", "arm64"):
-        sys.exit("ios4 clang shim: only armv6, armv7 and arm64 are supported here (got %s)" % arch)
+    if arch not in ("armv6", "armv7", "armv7s", "arm64"):
+        sys.exit("ios4 clang shim: only armv6, armv7, armv7s and arm64 are supported here (got %s)" % arch)
+    if arch == "armv7s" and not version_at_least(minver, (6, 0)):
+        minver = "6.0"
     if arch == "arm64":
         old = sysroot
         sysroot = modern_sdk()
@@ -77,12 +79,15 @@ def main(argv):
             cmd = [REAL_CLANG, "-target", "arm64-apple-ios%s" % minver, "-fno-stack-protector",
                    "-Wno-deprecated-declarations", "-Wno-unknown-warning-option", "-Wno-implicit-enum-enum-cast"]
             os.execv(REAL_CLANG, cmd + rest)
+        objc_ver = "4.3" if arch == "armv7s" else minver
         cmd = [REAL_CLANG, "-target", "%s-apple-ios%s" % (arch, minver), "-marm",
                "-fno-stack-protector", "-U_FORTIFY_SOURCE", "-D_FORTIFY_SOURCE=0",
-               "-fobjc-runtime=ios-%s" % minver,
+               "-fobjc-runtime=ios-%s" % objc_ver,
                "-Wno-deprecated-declarations", "-Wno-unknown-warning-option"]
-        if arch == "armv7":
+        if arch in ("armv7", "armv7s"):
             cmd.append("-mno-movt")   # no movw/movt pairs: ios4ld only knows the classic relocation types
+        if arch == "armv7s":
+            cmd.append("-fPIC")       # armv7s (iPhone 5/5c, iOS 6-10) links as a 16 KB PIE executable
         cmd += rest
         os.execv(REAL_CLANG, cmd)
 
@@ -117,7 +122,8 @@ def main(argv):
             sys.exit(subprocess.call(cmd))
         except FileNotFoundError:
             sys.exit("ios4 clang shim: %s not found (Fedora: sudo dnf install lld)" % LLD)
-    cmd = [sys.executable, LINKER, "-syslibroot", sysroot or os.environ.get("IOS4_SDK", ""), "-min", minver, "-arch", arch, "-o", out] + link
+    extra = ["-pie"] if arch == "armv7s" else []
+    cmd = [sys.executable, LINKER, "-syslibroot", sysroot or os.environ.get("IOS4_SDK", ""), "-min", minver, "-arch", arch] + extra + ["-o", out] + link
     sys.exit(subprocess.call(cmd))
 
 main(sys.argv[1:])

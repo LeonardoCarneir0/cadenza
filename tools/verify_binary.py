@@ -9,7 +9,7 @@ import hashlib, os, struct, sys
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import ios4ld
 
-ARCHS = {"armv6": (12, 6), "armv7": (12, 9), "arm64": (0x0100000C, 0)}
+ARCHS = {"armv6": (12, 6), "armv7": (12, 9), "armv7s": (12, 11), "arm64": (0x0100000C, 0)}
 LC_SEGMENT_64, LC_MAIN, LC_LOAD_DYLIB = 0x19, 0x80000028, 0xC
 HASHES = {1: hashlib.sha1, 2: hashlib.sha256}
 
@@ -64,9 +64,10 @@ def check_slice(name, d, arch=None):
         off += size
     print("%s: magic %08x cpu %#x subtype %d filetype %d flags %#x, %d load commands, %d dylibs" % (
         name, magic, cpu & 0xFFFFFFFF, sub & 0xFFFFFF, ftype, flags, ncmds, len(dylibs)))
-    if is64:
+    needs_modern = is64 or (cpu == 12 and (sub & 0xFFFFFF) == 11)
+    if needs_modern:
         if not flags & 0x200000:
-            print("  FAIL: arm64 executable is not PIE"); ok = False
+            print("  FAIL: executable is not PIE"); ok = False
         if LC_MAIN not in cmds:
             print("  FAIL: no LC_MAIN"); ok = False
         for s in segs:
@@ -100,8 +101,8 @@ def check_slice(name, d, arch=None):
         r = check_cd(cd, d, blobs, "alternate CodeDirectory %d" % k)
         if r is False or not r[0]:
             ok = False
-    if is64 and not alts:
-        print("  FAIL: arm64 slice has no SHA-256 code directory (iOS 12+ wants one)"); ok = False
+    if needs_modern and not alts:
+        print("  FAIL: slice has no SHA-256 code directory (iOS 10.3+ / 12+ wants one)"); ok = False
     if 5 in blobs and is64 and 7 not in blobs:
         print("  FAIL: arm64 slice has XML entitlements but no DER entitlements"); ok = False
     print("  entitlements: %s%s" % ("yes" if 5 in blobs else "no", " (+DER)" if 7 in blobs else ""))

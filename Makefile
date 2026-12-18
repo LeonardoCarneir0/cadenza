@@ -9,7 +9,7 @@ export THEOS ?= $(HOME)/theos
 SDKBINPATH = $(CURDIR)/toolchain/bin
 export IOS4_SDK = $(THEOS)/sdks/iPhoneOS4.3.sdk
 
-ARCHS = armv6 armv7 arm64
+ARCHS = armv6 armv7 armv7s arm64
 TARGET = iphone:clang:4.3:4.0
 THEOS_PACKAGE_SCHEME =
 FINALPACKAGE = 1
